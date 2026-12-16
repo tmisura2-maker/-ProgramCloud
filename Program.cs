@@ -204,7 +204,7 @@ app.MapPost("/api/admin/users", async (HttpContext ctx) =>
     conn.Execute(@"INSERT INTO ""Users"" (""Username"", ""PasswordHash"", ""DisplayName"", ""IsAdmin"", ""CreatedAt"")
         VALUES (@u, @h, @d, @a, @now)",
         new { u = data.Username, h = HashPassword(data.Password), d = data.DisplayName ?? data.Username,
-            a = data.IsAdmin, now = DateTime.Now.ToString("o") });
+            a = data.IsAdmin ?? false, now = DateTime.Now.ToString("o") });
     return Results.Ok(new { message = "Korisnik kreiran" });
 });
 
@@ -220,7 +220,9 @@ app.MapPut("/api/admin/users/{id}", async (int id, HttpContext ctx) =>
         conn.Execute("UPDATE \"Users\" SET \"PasswordHash\" = @h WHERE \"Id\" = @id", new { h = HashPassword(data.Password), id });
     if (!string.IsNullOrEmpty(data.DisplayName))
         conn.Execute("UPDATE \"Users\" SET \"DisplayName\" = @d WHERE \"Id\" = @id", new { d = data.DisplayName, id });
-    conn.Execute("UPDATE \"Users\" SET \"IsAdmin\" = @a WHERE \"Id\" = @id", new { a = data.IsAdmin, id });
+    // Ovlasti se mijenjaju samo ako su izričito poslane (promjena lozinke ih ne dira)
+    if (data.IsAdmin.HasValue)
+        conn.Execute("UPDATE \"Users\" SET \"IsAdmin\" = @a WHERE \"Id\" = @id", new { a = data.IsAdmin.Value, id });
     return Results.Ok(new { message = "Ažurirano" });
 });
 
@@ -946,7 +948,7 @@ void InitDatabase(string cs)
 // ==================== MODELI ====================
 
 record LoginRequest(string? Username, string? Password);
-record UserData(string? Username, string? Password, string? DisplayName, bool IsAdmin);
+record UserData(string? Username, string? Password, string? DisplayName, bool? IsAdmin);
 record CompanyData(string? OIB, string? Name, string? Address, string? City);
 record SpaceData(string? Code, string? Name);
 record RegisterData(string? Code, string? RegistrationDate);

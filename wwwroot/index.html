@@ -478,7 +478,7 @@ var list=allCompanies.map(function(c){return c.Id+': '+c.Name+' ('+c.OIB+')';}).
 var id=prompt('Upisi ID firme za dodijeliti korisniku '+uname+':\n\n'+list);if(!id)return;
 api('/api/admin/users/'+uid+'/companies/'+id,{method:'POST'}).then(function(){loadUsers();});}
 function resetPassword(id){var pw=prompt('Nova lozinka:');if(!pw)return;
-api('/api/admin/users/'+id,{method:'PUT',body:{password:pw,isAdmin:false}}).then(function(){alert('Lozinka promijenjena');});}
+api('/api/admin/users/'+id,{method:'PUT',body:{password:pw}}).then(function(){alert('Lozinka promijenjena');});}
 function deleteUser(id){if(!confirm('Obrisati korisnika?'))return;api('/api/admin/users/'+id,{method:'DELETE'}).then(function(){loadUsers();});}
 function loadRevenue(){var rid=document.getElementById('revRegister').value;
 var from=document.getElementById('revFrom').value;var to=document.getElementById('revTo').value;

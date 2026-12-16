@@ -69,6 +69,19 @@ bool IsAdmin(HttpContext ctx)
     return user != null && user.IsAdmin;
 }
 
+// Administrator smije sve firme, ostali samo firme dodijeljene preko UserCompanies
+bool CanAccessCompany(HttpContext ctx, int companyId)
+{
+    var userId = GetUserId(ctx);
+    if (userId == null) return false;
+    if (IsAdmin(ctx)) return true;
+    using var conn = new NpgsqlConnection(connStr);
+    var cnt = conn.ExecuteScalar<int>(
+        "SELECT COUNT(*) FROM \"UserCompanies\" WHERE \"UserId\" = @u AND \"CompanyId\" = @c",
+        new { u = userId.Value, c = companyId });
+    return cnt > 0;
+}
+
 int EnsureCashRegister(NpgsqlConnection conn, string oib, string companyName, string address, string city, string postalCode, string iban, string taxModel, string spaceCode, string registerCode)
 {
     var company = conn.QueryFirstOrDefault<dynamic>("SELECT \"Id\" FROM \"Companies\" WHERE \"OIB\" = @oib", new { oib });
@@ -550,7 +563,7 @@ app.MapPut("/api/sync/order/fiscalize", async (HttpRequest req) =>
 
 app.MapGet("/api/admin/companies/{companyId}/detail", (int companyId, HttpContext ctx) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    if (!CanAccessCompany(ctx, companyId)) return Results.Unauthorized();
     using var conn = new NpgsqlConnection(connStr);
     var comp = conn.QueryFirstOrDefault<dynamic>("SELECT * FROM \"Companies\" WHERE \"Id\" = @id", new { id = companyId });
     if (comp == null) return Results.NotFound();
@@ -580,7 +593,7 @@ app.MapGet("/api/admin/companies/{companyId}/detail", (int companyId, HttpContex
 
 app.MapGet("/api/admin/companies/{companyId}/orders", (int companyId, HttpContext ctx, string? from, string? to, int? receiptNumber, string? zki, string? jir, string? customer, bool? nonFiscalized, int? registerId) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    if (!CanAccessCompany(ctx, companyId)) return Results.Unauthorized();
     using var conn = new NpgsqlConnection(connStr);
 
     var sql = @"SELECT o.*, cr.""Code"" as ""RegisterCode"", bs.""Code"" as ""SpaceCode""
@@ -606,10 +619,10 @@ app.MapGet("/api/admin/companies/{companyId}/orders", (int companyId, HttpContex
 
 app.MapGet("/api/admin/orders/{orderId}", (int orderId, HttpContext ctx) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    if (GetUserId(ctx) == null) return Results.Unauthorized();
     using var conn = new NpgsqlConnection(connStr);
     var o = conn.QueryFirstOrDefault<dynamic>(@"SELECT o.*, cr.""Code"" as ""RegisterCode"", bs.""Code"" as ""SpaceCode"",
-        c.""Name"" as ""CompanyName"", c.""OIB"", c.""Address"" as ""CompanyAddress"", c.""PostalCode"" as ""CompanyPostalCode"",
+        c.""Id"" as ""CompanyId"", c.""Name"" as ""CompanyName"", c.""OIB"", c.""Address"" as ""CompanyAddress"", c.""PostalCode"" as ""CompanyPostalCode"",
         c.""City"" as ""CompanyCity"", c.""IBAN"" as ""CompanyIBAN"", c.""TaxModel"" as ""CompanyTaxModel""
         FROM ""Orders"" o
         JOIN ""CashRegisters"" cr ON o.""CashRegisterId"" = cr.""Id""
@@ -617,6 +630,7 @@ app.MapGet("/api/admin/orders/{orderId}", (int orderId, HttpContext ctx) =>
         JOIN ""Companies"" c ON bs.""CompanyId"" = c.""Id""
         WHERE o.""Id"" = @id", new { id = orderId });
     if (o == null) return Results.NotFound();
+    if (!CanAccessCompany(ctx, (int)o.CompanyId)) return Results.Unauthorized();
     return Results.Json(o);
 });
 
@@ -729,7 +743,9 @@ app.MapGet("/api/dashboard/stats", (HttpContext ctx) =>
 
 app.MapGet("/api/admin/companies/overview", (HttpContext ctx) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    var uid = GetUserId(ctx);
+    if (uid == null) return Results.Unauthorized();
+    var isAdm = IsAdmin(ctx);
     using var conn = new NpgsqlConnection(connStr);
     // Orders se agregira JEDNOM (GROUP BY) i spaja LEFT JOIN-om — bez koreliranih podupita po svakoj blagajni.
     // Time upit ostaje brz i kod velikog broja blagajni (npr. 300+).
@@ -747,7 +763,8 @@ app.MapGet("/api/admin/companies/overview", (HttpContext ctx) =>
             FROM ""Orders""
             GROUP BY ""CashRegisterId""
         ) agg ON agg.""CashRegisterId"" = cr.""Id""
-        ORDER BY c.""OIB"", bs.""Code"", cr.""Code""");
+        WHERE (@isAdm OR c.""Id"" IN (SELECT ""CompanyId"" FROM ""UserCompanies"" WHERE ""UserId"" = @uid))
+        ORDER BY c.""OIB"", bs.""Code"", cr.""Code""", new { isAdm, uid = uid.Value });
     return Results.Json(list);
 });
 
@@ -782,7 +799,9 @@ app.MapGet("/api/report/revenue", (HttpContext ctx, string? from, string? to, in
 
 app.MapGet("/api/admin/orders/nonfiscalized", (HttpContext ctx, string? period) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    var uid = GetUserId(ctx);
+    if (uid == null) return Results.Unauthorized();
+    var isAdm = IsAdmin(ctx);
     using var conn = new NpgsqlConnection(connStr);
     var hours = period switch { "1h" => 1, "4h" => 4, "24h" => 24, "48h" => 48, _ => 48 };
     var since = DateTime.Now.AddHours(-hours).ToString("o");
@@ -793,13 +812,16 @@ app.MapGet("/api/admin/orders/nonfiscalized", (HttpContext ctx, string? period) 
         JOIN ""BusinessSpaces"" bs ON cr.""BusinessSpaceId"" = bs.""Id""
         JOIN ""Companies"" c ON bs.""CompanyId"" = c.""Id""
         WHERE o.""IsFiscalized"" = false AND o.""CompletedAt"" >= @since
-        GROUP BY c.""Id"", bs.""Id"", c.""Name"", c.""OIB"", bs.""Code"" ORDER BY c.""OIB""", new { since });
+        AND (@isAdm OR c.""Id"" IN (SELECT ""CompanyId"" FROM ""UserCompanies"" WHERE ""UserId"" = @uid))
+        GROUP BY c.""Id"", bs.""Id"", c.""Name"", c.""OIB"", bs.""Code"" ORDER BY c.""OIB""", new { since, isAdm, uid = uid.Value });
     return Results.Json(list);
 });
 
 app.MapGet("/api/admin/registrations/expiring", (HttpContext ctx) =>
 {
-    if (!IsAdmin(ctx)) return Results.Unauthorized();
+    var uid = GetUserId(ctx);
+    if (uid == null) return Results.Unauthorized();
+    var isAdm = IsAdmin(ctx);
     using var conn = new NpgsqlConnection(connStr);
     var list = conn.Query(@"SELECT c.""Name"", c.""OIB"", bs.""Code"" as ""SpaceCode"", cr.""Code"" as ""RegisterCode"",
         cr.""RegistrationDate""
@@ -807,7 +829,8 @@ app.MapGet("/api/admin/registrations/expiring", (HttpContext ctx) =>
         JOIN ""BusinessSpaces"" bs ON cr.""BusinessSpaceId"" = bs.""Id""
         JOIN ""Companies"" c ON bs.""CompanyId"" = c.""Id""
         WHERE cr.""RegistrationDate"" IS NOT NULL AND cr.""RegistrationDate"" != ''
-        ORDER BY cr.""RegistrationDate"" ASC");
+        AND (@isAdm OR c.""Id"" IN (SELECT ""CompanyId"" FROM ""UserCompanies"" WHERE ""UserId"" = @uid))
+        ORDER BY cr.""RegistrationDate"" ASC", new { isAdm, uid = uid.Value });
     return Results.Json(list);
 });
 

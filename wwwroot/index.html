@@ -114,7 +114,7 @@ input,select{padding:7px 10px;border:1px solid #ddd;border-radius:4px;font-size:
 <div class="form-row"><label>Filter</label><input type="text" id="compFilter" placeholder="Pretrazi..." style="width:200px">
 <label>Od datuma</label><input type="date" id="compFromDate">
 <button class="btn btn-primary" onclick="loadCompaniesOverview()">&#128269; Trazi</button>
-<button class="btn btn-success" onclick="showAddCompany()">+ Dodaj novo</button></div>
+<button class="btn btn-success" id="btnAddCompany" onclick="showAddCompany()">+ Dodaj novo</button></div>
 <div id="addCompanyForm" class="hidden" style="background:#f8f9fa;padding:12px;border-radius:6px;margin-bottom:10px">
 <div class="form-row"><input type="text" id="newOIB" placeholder="OIB" style="width:120px">
 <input type="text" id="newCompanyName" placeholder="Naziv firme" style="flex:1">
@@ -169,7 +169,8 @@ document.getElementById('loginUser').value='';document.getElementById('loginPass
 function checkAuth(){if(!TOKEN)return Promise.resolve(false);return api('/api/auth/me').then(function(d){USER={username:d.username,displayName:d.displayName,isAdmin:d.isAdmin};localStorage.setItem('pc_user',JSON.stringify(USER));return true;}).catch(function(){return false;});}
 function showApp(){document.getElementById('loginPage').classList.add('hidden');document.getElementById('mainApp').classList.remove('hidden');
 document.getElementById('userInfo').textContent=(USER.displayName||USER.username).toUpperCase();
-document.getElementById('navUsers').style.display=USER.isAdmin?'':'none';document.getElementById('navCompanies').style.display=USER.isAdmin?'':'none';
+document.getElementById('navUsers').style.display=USER.isAdmin?'':'none';document.getElementById('navCompanies').style.display='';
+document.getElementById('btnAddCompany').style.display=USER.isAdmin?'':'none';
 loadDashboard();loadRegisterDropdowns();}
 function showPage(name,el){document.querySelectorAll('[id^="page-"]').forEach(function(p){p.classList.add('hidden');});
 document.querySelectorAll('.sidebar a').forEach(function(a){a.classList.remove('active');});
@@ -183,7 +184,7 @@ function loadDashboard(){api('/api/dashboard/stats').then(function(s){document.g
 '<div class="stat-card green"><div class="number">'+s.totalOrders+'</div><div class="label">Racuni u '+s.year+'.</div></div>'+
 '<div class="stat-card orange"><div class="number">'+s.nonFiscalized+'</div><div class="label">Ne fiskalizirani u '+s.year+'.</div></div>'+
 '<div class="stat-card red"><div class="number">'+s.expiringRegistrations+'</div><div class="label">Istek registracija (30 dana)</div></div>';
-if(USER.isAdmin){loadNonFiscalized();loadExpiringRegistrations();}}).catch(function(e){console.error(e);});}
+loadNonFiscalized();loadExpiringRegistrations();}).catch(function(e){console.error(e);});}
 function loadNonFiscalized(){api('/api/admin/orders/nonfiscalized?period='+document.getElementById('nfPeriod').value).then(function(data){
 document.getElementById('nfTable').innerHTML=data.length?data.map(function(d){return'<tr><td>'+d.Name+'</td><td>'+d.OIB+'</td><td>'+d.SpaceCode+'</td><td>'+d.NonFiscalizedCount+'</td></tr>';}).join(''):'<tr><td colspan="4" style="color:#999">Nema</td></tr>';}).catch(function(){});}
 function loadExpiringRegistrations(){api('/api/admin/registrations/expiring').then(function(data){document.getElementById('regTable').innerHTML=data.length?data.map(function(d){var c=d.DaysLeft<0?'#e74c3c':d.DaysLeft<30?'#f39c12':'#27ae60';return'<tr><td>'+d.Name+'</td><td>'+d.OIB+'</td><td>'+d.SpaceCode+'</td><td>'+fmtDateShort(d.RegistrationDate)+'</td><td style="color:'+c+';font-weight:bold">'+d.DaysLeft+'</td></tr>';}).join(''):'<tr><td colspan="5" style="color:#999">Nema</td></tr>';}).catch(function(){});}

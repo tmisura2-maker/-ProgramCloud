@@ -611,7 +611,8 @@ app.MapGet("/api/admin/companies/{companyId}/orders", (int companyId, HttpContex
     if (!string.IsNullOrEmpty(jir)) { sql += @" AND o.""JIR"" LIKE @jir"; p.Add("jir", "%" + jir + "%"); }
     if (!string.IsNullOrEmpty(customer)) { sql += @" AND (o.""CustomerName"" LIKE @cust OR o.""CustomerOib"" LIKE @cust)"; p.Add("cust", "%" + customer + "%"); }
     if (nonFiscalized == true) { sql += @" AND o.""IsFiscalized"" = false"; }
-    sql += @" ORDER BY o.""ReceiptNumber"" DESC";
+    // Brojevi racuna krecu od 1 svake godine: prvo godina, pa broj
+    sql += @" ORDER BY LEFT(COALESCE(o.""CreatedAt"", o.""CompletedAt"", ''), 4) DESC, o.""ReceiptNumber"" DESC";
     return Results.Json(conn.Query(sql, p));
 });
 
@@ -697,7 +698,7 @@ app.MapGet("/api/orders", (HttpContext ctx, int? registerId, string? from, strin
     if (!string.IsNullOrEmpty(oib)) { sql += @" AND c.""OIB"" = @oib"; p.Add("oib", oib); }
     if (!string.IsNullOrEmpty(from)) { sql += @" AND o.""CompletedAt"" >= @from"; p.Add("from", from); }
     if (!string.IsNullOrEmpty(to)) { sql += @" AND o.""CompletedAt"" <= @to"; p.Add("to", to + "T23:59:59"); }
-    sql += @" ORDER BY c.""OIB"", o.""ReceiptNumber"" DESC LIMIT 500";
+    sql += @" ORDER BY c.""OIB"", LEFT(COALESCE(o.""CreatedAt"", o.""CompletedAt"", ''), 4) DESC, o.""ReceiptNumber"" DESC LIMIT 500";
     return Results.Json(conn.Query(sql, p));
 });
 
@@ -879,7 +880,7 @@ app.MapGet("/api/sync/download", (string oib) =>
         JOIN ""CashRegisters"" cr ON o.""CashRegisterId"" = cr.""Id""
         JOIN ""BusinessSpaces"" bs ON cr.""BusinessSpaceId"" = bs.""Id""
         WHERE bs.""CompanyId"" = @cid
-        ORDER BY o.""ReceiptNumber"" ASC",
+        ORDER BY LEFT(COALESCE(o.""CreatedAt"", o.""CompletedAt"", ''), 4) ASC, o.""ReceiptNumber"" ASC",
         new { cid = (int)company.Id });
     return Results.Json(orders);
 });

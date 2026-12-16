@@ -274,6 +274,7 @@ function printKnjigaA4(){var content=document.getElementById('knjigaContent');if
 /* IZVJESTAJ: isti izgled i izracun kao kasa (DailyReportDialog.BuildReport) */
 function rpEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function rpCmp(a,b){return String(a).localeCompare(String(b),'hr');}
+function rpYear(o){return String(o.CreatedAt||o.CompletedAt||'').substring(0,4);}
 function rpDate(s){var p=(s||'').split('-');return p.length===3?(p[2]+'.'+p[1]+'.'+p[0]):(s||'');}
 function rpNow(){var d=new Date();function z(n){return String(n).padStart(2,'0');}return z(d.getDate())+'.'+z(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)+' '+z(d.getHours())+':'+z(d.getMinutes());}
 function rpShortPay(p){var m={'Gotovina':'G','Kartica':'K','Transakcijski':'T','Transakcijsko':'T','Virman':'V','Virman e-račun':'V.E.','Ostalo':'O','Ostalo Glovo':'O.G.','Ostalo Wolt':'O.W.'};if(m[p])return m[p];if(!p)return'';return p.split(' ').map(function(w){return w?w[0]:'';}).join('.')+'.';}
@@ -316,7 +317,7 @@ if(totalNapojnice>0){h+=rpRow(['NAPOJNICE:',fmtMoney(totalNapojnice)],true);h+=r
 h+='</table></div>';
 /* RACUNI */
 if(_rpToggles.receipts){h+=rpTitle('Računi:')+'<table style="'+RP_T+'">'+rpHead(['Račun','Pl.','PnP','PDV','Iznos']);
-  var so=orders.slice().sort(function(a,b){var x=Number(a.ReceiptNumber||0)||1e12,y=Number(b.ReceiptNumber||0)||1e12;if(x!==y)return x-y;return rpCmp(a.CompletedAt||'',b.CompletedAt||'');});
+  var so=orders.slice().sort(function(a,b){var ya=rpYear(a),yb=rpYear(b);if(ya!==yb)return ya<yb?-1:1;var x=Number(a.ReceiptNumber||0)||1e12,y=Number(b.ReceiptNumber||0)||1e12;if(x!==y)return x-y;return rpCmp(a.CompletedAt||'',b.CompletedAt||'');});
   var tP=0,tV=0,tI=0;
   for(var i=0;i<so.length;i++){var o=so[i];var num=Number(o.ReceiptNumber||0)||o.LocalOrderId;var rn=(o.SpaceCode&&o.RegisterCode)?(num+'-'+o.SpaceCode+'-'+o.RegisterCode):String(num);
     var p=0,v=0;for(var j=0;j<o._items.length;j++){p+=Number(o._items[j].PnpAmount||0);v+=Number(o._items[j].VatAmount||0);}tP+=p;tV+=v;tI+=Number(o.Total||0);
@@ -402,8 +403,10 @@ if(_rpToggles.customers){var cus={};for(var i=0;i<orders.length;i++){var cu=orde
   if(!ck.length)h+='<tr><td colspan="3" style="color:#999;padding:1px 4px">Nema kupaca</td></tr>';
   h+='</table>';}
 /* RACUNI OD-DO */
-var nums=orders.map(function(o){return Number(o.ReceiptNumber||0)||Number(o.LocalOrderId||0);}).filter(function(n){return n>0;});
-if(nums.length)h+='<div style="font-size:11px;font-weight:bold;margin-top:8px">Računi od-do:</div><div style="font-size:11px">'+Math.min.apply(null,nums)+' - '+Math.max.apply(null,nums)+'</div>';
+/* Brojevi racuna krecu od 1 svake godine: raspon po godinama ako razdoblje prelazi Novu godinu */
+var byY={};for(var i=0;i<orders.length;i++){var n=Number(orders[i].ReceiptNumber||0)||Number(orders[i].LocalOrderId||0);if(n<=0)continue;var y=rpYear(orders[i]);if(!byY[y])byY[y]={mn:n,mx:n};if(n<byY[y].mn)byY[y].mn=n;if(n>byY[y].mx)byY[y].mx=n;}
+var yk=Object.keys(byY).sort();
+if(yk.length)h+='<div style="font-size:11px;font-weight:bold;margin-top:8px">Računi od-do:</div><div style="font-size:11px">'+(yk.length===1?(byY[yk[0]].mn+' - '+byY[yk[0]].mx):yk.map(function(y){return byY[y].mn+' - '+byY[y].mx+' ('+y+')';}).join(', '))+'</div>';
 c.innerHTML='<div style="max-width:420px">'+h+'</div>';}
 </script>
 <script>

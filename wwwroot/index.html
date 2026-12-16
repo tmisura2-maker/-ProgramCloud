@@ -213,16 +213,11 @@ function printReportA4(){
   var c=_rpCompanyData||{};
   var f=(document.getElementById('rpFrom')||{}).value||'';
   var t=(document.getElementById('rpTo')||{}).value||'';
-  var hdr='<div style="margin-bottom:14px">'
-    +'<div style="font-size:18px;font-weight:bold">'+(c.Name||'')+'</div>'
-    +'<div>'+(c.Address||'')+(c.City?(', '+(c.PostalCode||'')+' '+c.City):'')+'</div>'
-    +'<div>OIB: '+(c.OIB||'')+'</div>'
-    +(c.IBAN?('<div>IBAN: '+c.IBAN+'</div>'):'')
-    +'</div>';
+  var hdr=''; /* zaglavlje (firma, prostor, izradio, datumi) je dio samog izvjestaja kao u kasi */
   var win=window.open('','_blank');
   win.document.write('<html><head><title>Izvjestaj</title><style>'
     +'@page{size:A4;margin:15mm;}'
-    +'body{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:12px;}'
+    +'body{font-family:"Segoe UI",Arial,Helvetica,sans-serif;color:#000;font-size:12px;}'
     +'table{width:100%;border-collapse:collapse;margin:4px 0;}'
     +'th,td{padding:3px 4px;}'
     +'h4{margin:12px 0 4px;border-bottom:1px solid #999;padding-bottom:2px;}'
@@ -276,35 +271,140 @@ function renderKnjiga(){
   c.innerHTML=h;
 }
 function printKnjigaA4(){var content=document.getElementById('knjigaContent');if(!content||!content.innerHTML.trim()){alert('Prvo generirajte knjigu.');return;}var win=window.open('','_blank');win.document.write('<html><head><title>Knjiga prometa</title><style>@page{size:A4;margin:15mm;}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:12px;}table{width:100%;border-collapse:collapse;margin:4px 0;}th,td{padding:3px 6px;}</style></head><body>'+content.innerHTML+'</body></html>');win.document.close();win.focus();setTimeout(function(){win.print();},300);}
-function renderReport(){var orders=_rpOrders;var tg=document.getElementById('reportToggles');var toggles=[['payments','Nacini placanja'],['groups','Grupe artikala'],['articles','Artikli'],['receipts','Racuni'],['operators','Po operaterima'],['opArticles','Operateri i artikli'],['taxes','Porezi'],['taxByGroup','Porez po grupi'],['customers','Po kupcima'],['tipsByOperator','Napojnice po operateru'],['taxByPayment','Porez po placanju']];
+/* IZVJESTAJ: isti izgled i izracun kao kasa (DailyReportDialog.BuildReport) */
+function rpEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function rpCmp(a,b){return String(a).localeCompare(String(b),'hr');}
+function rpDate(s){var p=(s||'').split('-');return p.length===3?(p[2]+'.'+p[1]+'.'+p[0]):(s||'');}
+function rpNow(){var d=new Date();function z(n){return String(n).padStart(2,'0');}return z(d.getDate())+'.'+z(d.getMonth()+1)+'.'+String(d.getFullYear()).slice(2)+' '+z(d.getHours())+':'+z(d.getMinutes());}
+function rpShortPay(p){var m={'Gotovina':'G','Kartica':'K','Transakcijski':'T','Transakcijsko':'T','Virman':'V','Virman e-račun':'V.E.','Ostalo':'O','Ostalo Glovo':'O.G.','Ostalo Wolt':'O.W.'};if(m[p])return m[p];if(!p)return'';return p.split(' ').map(function(w){return w?w[0]:'';}).join('.')+'.';}
+var RP_T='width:100%;border-collapse:collapse;margin:0';
+function rpTitle(t){return'<div style="font-size:15px;font-weight:bold;margin:10px 0 2px">'+t+'</div>';}
+function rpSub(t){return'<div style="font-size:11px;font-weight:bold;margin:6px 0 0">'+rpEsc(t)+'</div>';}
+function rpRow(cells,bold){return'<tr'+(bold?' style="font-weight:bold"':'')+'>'+cells.map(function(c,i){return'<td style="padding:1px 4px;'+(i>0?'text-align:right':'')+'">'+c+'</td>';}).join('')+'</tr>';}
+function rpHead(cells){return rpRow(cells,true);}
+function rpTaxBlock(items){/* kao kasa: osnovica = UnitPrice*Qty, porez = spremljeni iznosi; PDV pa PNP, stope silazno */
+  var pdv={},pnp={};
+  for(var i=0;i<items.length;i++){var it=items[i];var vr=Number(it.VatRate||0),pr=Number(it.PnpRate||0);if(vr<=0&&pr<=0)continue;
+    var base=Number(it.UnitPrice||0)*Number(it.Qty||0);
+    if(vr>0){if(!pdv[vr])pdv[vr]={b:0,t:0};pdv[vr].b+=base;pdv[vr].t+=Number(it.VatAmount||0);}
+    if(pr>0){if(!pnp[pr])pnp[pr]={b:0,t:0};pnp[pr].b+=base;pnp[pr].t+=Number(it.PnpAmount||0);}}
+  function keys(o){return Object.keys(o).map(Number).sort(function(a,b){return b-a;});}
+  return{pdv:pdv,pnp:pnp,pdvKeys:keys(pdv),pnpKeys:keys(pnp)};}
+function renderReport(){var orders=_rpOrders;var tg=document.getElementById('reportToggles');
+var toggles=[['receipts','Racuni'],['groups','Grupe artikala'],['articles','Artikli'],['taxes','Porezi po stopama'],['taxByGroup','Porez po grupama'],['taxByPayment','Porez po placanju'],['payments','Nacini placanja'],['opArticles','Operateri i artikli'],['operators','Po operaterima'],['tipsByOperator','Napojnice po operateru'],['customers','Po kupcima']];
 tg.innerHTML=toggles.map(function(t){return'<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;margin:4px 0;background:'+((_rpToggles[t[0]])?'#27ae60':'#7f8c8d')+';color:#fff;border-radius:4px;cursor:pointer" onclick="toggleRp(\''+t[0]+'\')"><span>'+t[1]+'</span><span style="font-weight:bold">'+(_rpToggles[t[0]]?'DA':'NE')+'</span></div>';}).join('');
 var c=document.getElementById('reportContent');if(!orders.length){c.innerHTML='<p style="color:#999">Nema racuna za odabrani period</p>';return;}
-var totalPromet=0,totalNapojnice=0,payments={},articles={},operators={},taxes={},customers={},groups={},taxByGroup={},opArticles={},tipsByOp={},taxByPayment={};
-for(var i=0;i<orders.length;i++){var o=orders[i];totalPromet+=Number(o.Total||0);totalNapojnice+=Number(o.TipAmount||0);var pm=o.PaymentMethod||'Ostalo';if(!payments[pm])payments[pm]={count:0,total:0};payments[pm].count++;payments[pm].total+=Number(o.Total||0);var op=o.UserName||'N/A';if(!operators[op])operators[op]={count:0,total:0};operators[op].count++;operators[op].total+=Number(o.Total||0);var _tip=Number(o.TipAmount||0);if(_tip>0){if(!tipsByOp[op])tipsByOp[op]=0;tipsByOp[op]+=_tip;}var cu=o.CustomerName||'';if(cu){if(!customers[cu])customers[cu]={count:0,total:0};customers[cu].count++;customers[cu].total+=Number(o.Total||0);}
-/* POREZI: ako racun ima izracunate poreze s kase (TaxByRateJson), koristi NJIH (identicno kasi). */
-var _usedTaxByRate=false;try{if(o.TaxByRateJson){var trs=JSON.parse(o.TaxByRateJson);if(trs&&trs.length){_usedTaxByRate=true;for(var k=0;k<trs.length;k++){var tr=trs[k];var rate=Number(tr.Rate||0);var b=Number(tr.Base||0);var tx=Number(tr.Tax||0);var lbl=(tr.Type==='PNP'?'PnP ':'PDV ')+rate+'%';if(!taxes[lbl])taxes[lbl]={base:0,tax:0};taxes[lbl].base+=b;taxes[lbl].tax+=tx;}}}}catch(e){}
-/* Porez po nacinu placanja: koristi TaxByRateJson (identicno kasi) grupirano po nacinu placanja */
-try{if(o.TaxByRateJson){var _pm=o.PaymentMethod||'Ostalo';var trp=JSON.parse(o.TaxByRateJson);if(trp&&trp.length){if(!taxByPayment[_pm])taxByPayment[_pm]={};for(var kp=0;kp<trp.length;kp++){var trr=trp[kp];var rlbl=(trr.Type==='PNP'?'PnP ':'PDV ')+Number(trr.Rate||0)+'%';if(!taxByPayment[_pm][rlbl])taxByPayment[_pm][rlbl]={base:0,tax:0};if(trr.Type==='PNP'){taxByPayment[_pm][rlbl].tax+=Number(trr.Tax||0);}else{taxByPayment[_pm][rlbl].base+=Number(trr.Base||0);taxByPayment[_pm][rlbl].tax+=Number(trr.Tax||0);}}}}}catch(e){}
-try{var items=JSON.parse(o.ItemsJson||'[]');for(var j=0;j<items.length;j++){var it=items[j];var key=it.Name||'?';if(!articles[key])articles[key]={qty:0,total:0};articles[key].qty+=Number(it.Qty||0);articles[key].total+=Number(it.LineTotal||0);if(!opArticles[op])opArticles[op]={};if(!opArticles[op][key])opArticles[op][key]={qty:0,total:0};opArticles[op][key].qty+=Number(it.Qty||0);opArticles[op][key].total+=Number(it.LineTotal||0);var grp=it.Group||it.Category||'Ostalo';if(!groups[grp])groups[grp]={qty:0,total:0};groups[grp].qty+=Number(it.Qty||0);groups[grp].total+=Number(it.LineTotal||0);var vr=Number(it.VatRate||0);var pr=Number(it.PnpRate||0);var va=Number(it.VatAmount||0);var pa=Number(it.PnpAmount||0);var lt=Number(it.LineTotal||0);var base=lt-va-pa;if(!_usedTaxByRate){if(vr>0){var tk='PDV '+vr+'%';if(!taxes[tk])taxes[tk]={base:0,tax:0};taxes[tk].base+=base;taxes[tk].tax+=va;}if(pr>0){var pk='PnP '+pr+'%';if(!taxes[pk])taxes[pk]={base:0,tax:0};taxes[pk].base+=base;taxes[pk].tax+=pa;}}if(vr>0){var tbk=grp+' (PDV '+vr+'%)';if(!taxByGroup[tbk])taxByGroup[tbk]={base:0,tax:0};taxByGroup[tbk].base+=base;taxByGroup[tbk].tax+=va;}if(pr>0){var pbk=grp+' (PnP '+pr+'%)';if(!taxByGroup[pbk])taxByGroup[pbk]={base:0,tax:0};taxByGroup[pbk].base+=base;taxByGroup[pbk].tax+=pa;}}}catch(e){}}
+var allItems=[],totalPromet=0,totalNapojnice=0,spaces={},regs={};
+for(var i=0;i<orders.length;i++){var o=orders[i];totalPromet+=Number(o.Total||0);totalNapojnice+=Number(o.TipAmount||0);spaces[o.SpaceCode||'']=1;regs[o.RegisterCode||'']=1;
+  var its=[];try{its=JSON.parse(o.ItemsJson||'[]');}catch(e){}o._items=its;for(var j=0;j<its.length;j++)allItems.push(its[j]);}
+var cd=_rpCompanyData||{};
 var f=document.getElementById('rpFrom').value,t=document.getElementById('rpTo').value;
-var h='<div style="font-size:12px;margin-bottom:10px">Od datuma: '+f+'<br>Do datuma: '+t+'</div>';
-h+='<table style="width:100%;margin:5px 0"><tr><td style="font-weight:bold;font-size:14px">UKUPNO PROMET:</td><td style="font-weight:bold;font-size:14px;text-align:right">'+fmtMoney(totalPromet)+'</td></tr>';
-if(totalNapojnice>0)h+='<tr><td>NAPOJNICE:</td><td style="text-align:right">'+fmtMoney(totalNapojnice)+'</td></tr><tr><td style="font-weight:bold">UKUPNO PROMET + NAPOJNICE:</td><td style="font-weight:bold;text-align:right">'+fmtMoney(totalPromet+totalNapojnice)+'</td></tr>';
-h+='</table>';
-var firstNum=orders.length?orders[orders.length-1].ReceiptNumber||orders[orders.length-1].LocalOrderId:'';var lastNum=orders.length?orders[0].ReceiptNumber||orders[0].LocalOrderId:'';
-h+='<div style="font-size:11px;margin:5px 0"><b>Racuni od-do:</b> '+firstNum+' - '+lastNum+'</div>';
-if(_rpToggles.payments){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">NACINI PLACANJA</h4><table style="width:100%"><thead><tr><th style="text-align:left">Nacin</th><th style="text-align:right">Br.</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';for(var p in payments)h+='<tr><td>'+p+'</td><td style="text-align:right">'+payments[p].count+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(payments[p].total)+'</td></tr>';h+='</tbody></table>';}
-if(_rpToggles.groups){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">GRUPE ARTIKALA</h4><table style="width:100%"><thead><tr><th style="text-align:left">Grupa</th><th style="text-align:right">Kol.</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';var sg=Object.keys(groups).sort();for(var gi=0;gi<sg.length;gi++){var gk=sg[gi];h+='<tr><td>'+gk+'</td><td style="text-align:right">'+groups[gk].qty.toFixed(2)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(groups[gk].total)+'</td></tr>';}h+='</tbody></table>';}
-if(_rpToggles.articles){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">ARTIKLI</h4><table style="width:100%"><thead><tr><th style="text-align:left">Artikl</th><th style="text-align:right">Kol.</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';var sa=Object.keys(articles).sort(function(a,b){return articles[b].total-articles[a].total;});for(var ai=0;ai<sa.length;ai++){var ak=sa[ai];h+='<tr><td>'+ak+'</td><td style="text-align:right">'+articles[ak].qty.toFixed(2)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(articles[ak].total)+'</td></tr>';}h+='</tbody></table>';}
-if(_rpToggles.receipts){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">RACUNI</h4><table style="width:100%"><thead><tr><th>Br.</th><th style="text-align:right">Iznos</th><th>Placanje</th><th>Operater</th><th>Datum</th></tr></thead><tbody>';for(var i=0;i<orders.length;i++){var o=orders[i];var rn=(o.ReceiptNumber||o.LocalOrderId)+'/'+(o.SpaceCode||'1')+'/'+(o.RegisterCode||'1');h+='<tr><td>'+rn+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(o.Total)+'</td><td>'+(o.PaymentMethod||'')+'</td><td>'+(o.UserName||'')+'</td><td>'+fmtDate(o.CompletedAt)+'</td></tr>';}h+='</tbody></table>';}
-if(_rpToggles.operators){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">PO OPERATERIMA</h4><table style="width:100%"><thead><tr><th style="text-align:left">Operater</th><th style="text-align:right">Racuna</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';for(var op in operators)h+='<tr><td>'+op+'</td><td style="text-align:right">'+operators[op].count+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(operators[op].total)+'</td></tr>';h+='</tbody></table>';}
-if(_rpToggles.taxes){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">POREZI</h4><table style="width:100%"><thead><tr><th style="text-align:left">Porez</th><th style="text-align:right">Osnovica</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';for(var tk in taxes)h+='<tr><td>'+tk+'</td><td style="text-align:right">'+fmtMoney(taxes[tk].base)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(taxes[tk].tax)+'</td></tr>';h+='</tbody></table>';}
-if(_rpToggles.taxByGroup){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">POREZ PO GRUPI</h4><table style="width:100%"><thead><tr><th style="text-align:left">Grupa</th><th style="text-align:right">Osnovica</th><th style="text-align:right">Porez</th></tr></thead><tbody>';var stbg=Object.keys(taxByGroup).sort();for(var ti=0;ti<stbg.length;ti++){var tbk=stbg[ti];h+='<tr><td>'+tbk+'</td><td style="text-align:right">'+fmtMoney(taxByGroup[tbk].base)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(taxByGroup[tbk].tax)+'</td></tr>';}h+='</tbody></table>';}
-if(_rpToggles.customers){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">PO KUPCIMA</h4><table style="width:100%"><thead><tr><th style="text-align:left">Kupac</th><th style="text-align:right">Racuna</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';for(var cu in customers)h+='<tr><td>'+cu+'</td><td style="text-align:right">'+customers[cu].count+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(customers[cu].total)+'</td></tr>';if(!Object.keys(customers).length)h+='<tr><td colspan="3" style="color:#999">Nema kupaca</td></tr>';h+='</tbody></table>';}
-if(_rpToggles.opArticles){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">OPERATERI I ARTIKLI</h4>';var soa=Object.keys(opArticles).sort();for(var oi=0;oi<soa.length;oi++){var opn=soa[oi];h+='<div style="font-weight:bold;margin:8px 0 2px">'+opn+'</div><table style="width:100%"><thead><tr><th style="text-align:left">Artikl</th><th style="text-align:right">Kol.</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';var arts=opArticles[opn];var sar=Object.keys(arts).sort(function(a,b){return arts[b].total-arts[a].total;});for(var aj=0;aj<sar.length;aj++){var an=sar[aj];h+='<tr><td>'+an+'</td><td style="text-align:right">'+arts[an].qty.toFixed(2)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(arts[an].total)+'</td></tr>';}h+='</tbody></table>';}h+='';}
-if(_rpToggles.tipsByOperator){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">NAPOJNICE PO OPERATERU</h4><table style="width:100%"><thead><tr><th style="text-align:left">Operater</th><th style="text-align:right">Napojnica</th></tr></thead><tbody>';var stp=Object.keys(tipsByOp).sort();for(var pi=0;pi<stp.length;pi++){var pon=stp[pi];h+='<tr><td>'+pon+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(tipsByOp[pon])+'</td></tr>';}if(!stp.length)h+='<tr><td colspan="2" style="color:#999">Nema napojnica</td></tr>';h+='<tr><td style="font-weight:bold">UKUPNO NAPOJNICE:</td><td style="text-align:right;font-weight:bold">'+fmtMoney(totalNapojnice)+'</td></tr></tbody></table>';}
-if(_rpToggles.taxByPayment){h+='<h4 style="margin:12px 0 5px;border-bottom:1px solid #ccc">POREZ PO NACINU PLACANJA</h4>';var spm=Object.keys(taxByPayment).sort();for(var pmi=0;pmi<spm.length;pmi++){var pmn=spm[pmi];h+='<div style="font-weight:bold;margin:8px 0 2px">'+pmn.toUpperCase()+'</div><table style="width:100%"><thead><tr><th style="text-align:left">Porez</th><th style="text-align:right">Osnovica</th><th style="text-align:right">Iznos</th></tr></thead><tbody>';var trates=taxByPayment[pmn];var pmTax=0;for(var rk in trates){h+='<tr><td>'+rk+'</td><td style="text-align:right">'+fmtMoney(trates[rk].base)+'</td><td style="text-align:right;font-weight:bold">'+fmtMoney(trates[rk].tax)+'</td></tr>';pmTax+=trates[rk].tax;}h+='<tr><td style="font-weight:bold">Por. '+pmn.toUpperCase()+'</td><td></td><td style="text-align:right;font-weight:bold">'+fmtMoney(pmTax)+'</td></tr></tbody></table>';}if(!spm.length)h+='<p style="color:#999">Nema podataka (potrebni noviji racuni)</p>';}
-c.innerHTML=h;}
+/* ZAGLAVLJE */
+var h='<div style="font-size:12px;line-height:1.35">';
+h+='<div style="font-size:15px;font-weight:bold">'+rpEsc(cd.Name||'')+'</div>';
+if(cd.Address)h+='<div>'+rpEsc(cd.Address)+'</div>';
+if(cd.PostalCode||cd.City)h+='<div>'+rpEsc((cd.PostalCode||'')+' '+(cd.City||''))+'</div>';
+h+='<div>Oib: '+rpEsc(cd.OIB||'')+'</div>';
+var sk=Object.keys(spaces),rk=Object.keys(regs);
+if(sk.length===1&&rk.length===1&&sk[0])h+='<div style="margin-top:6px;font-size:11px">Prostor: '+rpEsc(sk[0])+'&nbsp; Blagajna br.: '+rpEsc(rk[0])+'</div>';
+var who=(typeof USER!=='undefined'&&USER)?(USER.displayName||USER.username||''):'';
+h+='<table style="'+RP_T+';font-size:12px"><tr><td style="padding:0">Izradio: '+rpEsc(who)+'</td><td style="padding:0;text-align:right">'+rpNow()+'</td></tr>';
+h+='<tr><td style="padding:0">Od datuma:&nbsp; '+rpDate(f)+'</td><td></td></tr><tr><td style="padding:0">Do datuma:&nbsp; '+rpDate(t)+'</td><td></td></tr></table>';
+h+='<table style="'+RP_T+';margin-top:4px">';
+h+=rpRow(['UKUPNO PROMET:',fmtMoney(totalPromet)],true);
+if(totalNapojnice>0){h+=rpRow(['NAPOJNICE:',fmtMoney(totalNapojnice)],true);h+=rpRow(['UKUPNO PROMET + NAPOJ.:',fmtMoney(totalPromet+totalNapojnice)],true);}
+h+='</table></div>';
+/* RACUNI */
+if(_rpToggles.receipts){h+=rpTitle('Računi:')+'<table style="'+RP_T+'">'+rpHead(['Račun','Pl.','PnP','PDV','Iznos']);
+  var so=orders.slice().sort(function(a,b){var x=Number(a.ReceiptNumber||0)||1e12,y=Number(b.ReceiptNumber||0)||1e12;if(x!==y)return x-y;return rpCmp(a.CompletedAt||'',b.CompletedAt||'');});
+  var tP=0,tV=0,tI=0;
+  for(var i=0;i<so.length;i++){var o=so[i];var num=Number(o.ReceiptNumber||0)||o.LocalOrderId;var rn=(o.SpaceCode&&o.RegisterCode)?(num+'-'+o.SpaceCode+'-'+o.RegisterCode):String(num);
+    var p=0,v=0;for(var j=0;j<o._items.length;j++){p+=Number(o._items[j].PnpAmount||0);v+=Number(o._items[j].VatAmount||0);}tP+=p;tV+=v;tI+=Number(o.Total||0);
+    h+=rpRow([rpEsc(rn),'<span style="float:left">'+rpEsc(rpShortPay(o.PaymentMethod))+'</span>',fmtMoney(p),fmtMoney(v),fmtMoney(o.Total)]);}
+  h+=rpRow(['UKUPNO(EUR):','',fmtMoney(tP),fmtMoney(tV),fmtMoney(tI)],true)+'</table>';}
+/* PRODAJA PO GRUPAMA / ARTIKLIMA - po kategorijama (Hrana, Pice, Ostalo) */
+var byType={};
+for(var i=0;i<allItems.length;i++){var it=allItems[i];var ty=it.Category||'Ostalo';var gr=it.Group||'Ostalo';var nm=String(it.Name||'?').replace(' (STORNO)','');
+  if(!byType[ty])byType[ty]={groups:{},arts:{}};var bt=byType[ty];
+  bt.groups[gr]=(bt.groups[gr]||0)+Number(it.LineTotal||0);
+  if(!bt.arts[nm])bt.arts[nm]={q:0,t:0};bt.arts[nm].q+=Number(it.Qty||0);bt.arts[nm].t+=Number(it.LineTotal||0);}
+var types=Object.keys(byType).sort(rpCmp);
+if(_rpToggles.groups){h+=rpTitle('Prodaja po grupama artikala:');var sv=0;
+  for(var ti=0;ti<types.length;ti++){var ty=types[ti];var gs=byType[ty].groups;var gk=Object.keys(gs).sort(rpCmp);var tt=0;
+    h+=rpSub(ty)+'<table style="'+RP_T+'">'+rpHead(['Grupa','Iznos']);
+    for(var gi=0;gi<gk.length;gi++){h+=rpRow([rpEsc(gk[gi]),fmtMoney(gs[gk[gi]])]);tt+=gs[gk[gi]];}
+    sv+=tt;h+=rpRow(['Ukupno: '+rpEsc(ty),fmtMoney(tt)],true)+'</table>';}
+  h+='<table style="'+RP_T+'">'+rpRow(['SVEUKUPNO EUR:',fmtMoney(sv)],true)+'</table>';}
+if(_rpToggles.articles){h+=rpTitle('Prodaja po artiklima:');var sv=0;
+  for(var ti=0;ti<types.length;ti++){var ty=types[ti];var as=byType[ty].arts;var ak=Object.keys(as).sort(rpCmp);var tt=0;
+    h+=rpSub(ty)+'<table style="'+RP_T+'">'+rpHead(['Artikl','Količina','Iznos']);
+    for(var ai=0;ai<ak.length;ai++){var a=as[ak[ai]];h+=rpRow([rpEsc(ak[ai]),fmtMoney(a.q),fmtMoney(a.t)]);tt+=a.t;}
+    sv+=tt;h+=rpRow(['Ukupno: '+rpEsc(ty),'',fmtMoney(tt)],true)+'</table>';}
+  h+='<table style="'+RP_T+'">'+rpRow(['SVEUKUPNO EUR:','',fmtMoney(sv)],true)+'</table>';}
+/* POREZI PO STOPAMA */
+if(_rpToggles.taxes){var tb=rpTaxBlock(allItems);var tot=0;
+  h+=rpTitle('Porezi po stopama:')+'<table style="'+RP_T+'">'+rpHead(['Naziv','%','Osnovica','Porez']);
+  for(var k=0;k<tb.pdvKeys.length;k++){var r=tb.pdvKeys[k];h+=rpRow(['PDV',fmtMoney(r),fmtMoney(tb.pdv[r].b),fmtMoney(tb.pdv[r].t)]);tot+=tb.pdv[r].t;}
+  for(var k=0;k<tb.pnpKeys.length;k++){var r=tb.pnpKeys[k];h+=rpRow(['PNP:',fmtMoney(r),fmtMoney(tb.pnp[r].b),fmtMoney(tb.pnp[r].t)]);tot+=tb.pnp[r].t;}
+  h+='<tr style="font-weight:bold"><td colspan="3" style="padding:1px 4px">UKUPNO POREZ (EUR):</td><td style="padding:1px 4px;text-align:right">'+fmtMoney(tot)+'</td></tr></table>';}
+/* POREZ PO GRUPAMA */
+if(_rpToggles.taxByGroup){h+=rpTitle('Porez po grupama:');var byG={};
+  for(var i=0;i<allItems.length;i++){var g=allItems[i].Group||'Ostalo';if(!byG[g])byG[g]=[];byG[g].push(allItems[i]);}
+  var gk=Object.keys(byG).sort(rpCmp);var uk=0;
+  for(var gi=0;gi<gk.length;gi++){var tb=rpTaxBlock(byG[gk[gi]]);var gt=0;
+    h+=rpSub(gk[gi])+'<table style="'+RP_T+'">'+rpHead(['Naziv','%','Osnovica','Porez']);
+    for(var k=0;k<tb.pdvKeys.length;k++){var r=tb.pdvKeys[k];h+=rpRow(['PDV',fmtMoney(r),fmtMoney(tb.pdv[r].b),fmtMoney(tb.pdv[r].t)]);gt+=tb.pdv[r].t;}
+    for(var k=0;k<tb.pnpKeys.length;k++){var r=tb.pnpKeys[k];h+=rpRow(['PnP',fmtMoney(r),fmtMoney(tb.pnp[r].b),fmtMoney(tb.pnp[r].t)]);gt+=tb.pnp[r].t;}
+    uk+=gt;h+='<tr style="font-weight:bold"><td colspan="3" style="padding:1px 4px">Ukupno: '+rpEsc(gk[gi])+'</td><td style="padding:1px 4px;text-align:right">'+fmtMoney(gt)+'</td></tr></table>';}
+  h+='<table style="'+RP_T+'">'+rpRow(['Ukupno porez (EUR):',fmtMoney(uk)],true)+'</table>';}
+/* POREZ PO NACINIMA PLACANJA */
+if(_rpToggles.taxByPayment){h+=rpTitle('Porez po načinima plaćanja:');var byP={};
+  for(var i=0;i<orders.length;i++){var pm=String(orders[i].PaymentMethod||'Nepoznato').toUpperCase();if(!byP[pm])byP[pm]=[];byP[pm]=byP[pm].concat(orders[i]._items);}
+  var pk=Object.keys(byP).sort(rpCmp);var gtt=0;
+  for(var pi=0;pi<pk.length;pi++){var tb=rpTaxBlock(byP[pk[pi]]);var pt=0;
+    h+=rpSub(pk[pi])+'<table style="'+RP_T+'">'+rpHead(['Naziv','%','Osnovica','Porez']);
+    for(var k=0;k<tb.pdvKeys.length;k++){var r=tb.pdvKeys[k];h+=rpRow(['PDV',fmtMoney(r),fmtMoney(tb.pdv[r].b),fmtMoney(tb.pdv[r].t)]);pt+=tb.pdv[r].t;}
+    for(var k=0;k<tb.pnpKeys.length;k++){var r=tb.pnpKeys[k];h+=rpRow(['PNP:',fmtMoney(r),fmtMoney(tb.pnp[r].b),fmtMoney(tb.pnp[r].t)]);pt+=tb.pnp[r].t;}
+    gtt+=pt;h+='<tr style="font-weight:bold"><td colspan="3" style="padding:1px 4px">Por. '+rpEsc(pk[pi])+'</td><td style="padding:1px 4px;text-align:right">'+fmtMoney(pt)+'</td></tr></table>';}
+  h+='<table style="'+RP_T+'">'+rpRow(['Ukupno porez (EUR):',fmtMoney(gtt)],true)+'</table>';}
+/* NACINI PLACANJA */
+if(_rpToggles.payments){var pays={};for(var i=0;i<orders.length;i++){var pm=String(orders[i].PaymentMethod||'Nepoznato').toUpperCase();pays[pm]=(pays[pm]||0)+Number(orders[i].Total||0);}
+  var pk=Object.keys(pays).sort(function(a,b){return pays[b]-pays[a];});
+  h+=rpTitle('Načini plaćanja:')+'<table style="'+RP_T+'">'+rpHead(['Naziv','Iznos']);
+  for(var pi=0;pi<pk.length;pi++)h+=rpRow([rpEsc(pk[pi]),fmtMoney(pays[pk[pi]])]);
+  h+=rpRow(['UKUPNO PLAĆANJA:',fmtMoney(totalPromet)],true)+'</table>';}
+/* OPERATERI I ARTIKLI */
+if(_rpToggles.opArticles){h+=rpTitle('Prodaja po operaterima i artiklima:');var oa={};
+  for(var i=0;i<orders.length;i++){var op=orders[i].UserName||'N/A';if(!oa[op])oa[op]={};for(var j=0;j<orders[i]._items.length;j++){var it=orders[i]._items[j];var nm=String(it.Name||'?').replace(' (STORNO)','');if(!oa[op][nm])oa[op][nm]={q:0,t:0};oa[op][nm].q+=Number(it.Qty||0);oa[op][nm].t+=Number(it.LineTotal||0);}}
+  var ok=Object.keys(oa).sort(rpCmp);
+  for(var oi=0;oi<ok.length;oi++){var arts=oa[ok[oi]];var ak=Object.keys(arts).sort(rpCmp);var tt=0;
+    h+=rpSub(ok[oi])+'<table style="'+RP_T+'">'+rpHead(['Artikl','Količina','Iznos']);
+    for(var ai=0;ai<ak.length;ai++){h+=rpRow([rpEsc(ak[ai]),fmtMoney(arts[ak[ai]].q),fmtMoney(arts[ak[ai]].t)]);tt+=arts[ak[ai]].t;}
+    h+=rpRow(['Ukupno: '+rpEsc(ok[oi]),'',fmtMoney(tt)],true)+'</table>';}}
+/* PO OPERATERIMA */
+if(_rpToggles.operators){var ops={};for(var i=0;i<orders.length;i++){var op=orders[i].UserName||'N/A';if(!ops[op])ops[op]={n:0,t:0};ops[op].n++;ops[op].t+=Number(orders[i].Total||0);}
+  var ok=Object.keys(ops).sort(rpCmp);
+  h+=rpTitle('Prodaja po operaterima:')+'<table style="'+RP_T+'">'+rpHead(['Operater','Računa','Iznos']);
+  for(var oi=0;oi<ok.length;oi++)h+=rpRow([rpEsc(ok[oi]),ops[ok[oi]].n,fmtMoney(ops[ok[oi]].t)]);
+  h+=rpRow(['UKUPNO:','',fmtMoney(totalPromet)],true)+'</table>';}
+/* NAPOJNICE PO OPERATERU */
+if(_rpToggles.tipsByOperator){var tip={};for(var i=0;i<orders.length;i++){var tv=Number(orders[i].TipAmount||0);if(tv>0){var op=orders[i].UserName||'N/A';tip[op]=(tip[op]||0)+tv;}}
+  var tk=Object.keys(tip).sort(rpCmp);
+  h+=rpTitle('Napojnice po operateru:')+'<table style="'+RP_T+'">'+rpHead(['Operater','Napojnica']);
+  for(var k=0;k<tk.length;k++)h+=rpRow([rpEsc(tk[k]),fmtMoney(tip[tk[k]])]);
+  if(!tk.length)h+='<tr><td colspan="2" style="color:#999;padding:1px 4px">Nema napojnica</td></tr>';
+  h+=rpRow(['UKUPNO NAPOJNICE:',fmtMoney(totalNapojnice)],true)+'</table>';}
+/* PO KUPCIMA */
+if(_rpToggles.customers){var cus={};for(var i=0;i<orders.length;i++){var cu=orders[i].CustomerName||'';if(!cu)continue;if(!cus[cu])cus[cu]={n:0,t:0};cus[cu].n++;cus[cu].t+=Number(orders[i].Total||0);}
+  var ck=Object.keys(cus).sort(rpCmp);
+  h+=rpTitle('Prodaja po kupcima:')+'<table style="'+RP_T+'">'+rpHead(['Kupac','Računa','Iznos']);
+  for(var k=0;k<ck.length;k++)h+=rpRow([rpEsc(ck[k]),cus[ck[k]].n,fmtMoney(cus[ck[k]].t)]);
+  if(!ck.length)h+='<tr><td colspan="3" style="color:#999;padding:1px 4px">Nema kupaca</td></tr>';
+  h+='</table>';}
+/* RACUNI OD-DO */
+var nums=orders.map(function(o){return Number(o.ReceiptNumber||0)||Number(o.LocalOrderId||0);}).filter(function(n){return n>0;});
+if(nums.length)h+='<div style="font-size:11px;font-weight:bold;margin-top:8px">Računi od-do:</div><div style="font-size:11px">'+Math.min.apply(null,nums)+' - '+Math.max.apply(null,nums)+'</div>';
+c.innerHTML='<div style="max-width:420px">'+h+'</div>';}
 </script>
 <script>
 function showOrderDetail(orderId){api('/api/admin/orders/'+orderId).then(function(o){if(!o||!o.Id)return;document.getElementById('orderModal').classList.remove('hidden');var items=[];try{items=JSON.parse(o.ItemsJson||'[]');}catch(e){}
